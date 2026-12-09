@@ -1,0 +1,2 @@
+<?php
+declare(strict_types=1);require __DIR__.'/includes/bootstrap.php';if(!empty($_SESSION['staff_account_id']))audit_log('staff_logout','staff_account',(string)$_SESSION['staff_account_id'],'staff logout');unset($_SESSION['staff_account_id'],$_SESSION['staff_member_id'],$_SESSION['staff_name'],$_SESSION['staff_username'],$_SESSION['staff_must_change']);session_regenerate_id(true);header('Location: staff_login.php',true,303);

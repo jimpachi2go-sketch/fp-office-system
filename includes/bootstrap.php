@@ -23,6 +23,9 @@ function db(): PDO {
  if(!in_array('assigned_to',$consultCols,true)) $pdo->exec("ALTER TABLE consultations ADD COLUMN assigned_to TEXT NOT NULL DEFAULT ''");
  if(!in_array('due_date',$consultCols,true)) $pdo->exec("ALTER TABLE consultations ADD COLUMN due_date TEXT");
  $pdo->exec("CREATE TABLE IF NOT EXISTS staff_members(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE,active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL)");
+ $pdo->exec("CREATE TABLE IF NOT EXISTS staff_accounts(id INTEGER PRIMARY KEY AUTOINCREMENT,staff_member_id INTEGER NOT NULL UNIQUE,username TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,must_change_password INTEGER NOT NULL DEFAULT 1,active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,last_login TEXT,FOREIGN KEY(staff_member_id) REFERENCES staff_members(id) ON DELETE CASCADE)");
+ $pdo->exec("CREATE TABLE IF NOT EXISTS staff_login_attempts(username TEXT PRIMARY KEY,attempts INTEGER NOT NULL DEFAULT 0,window_started_at INTEGER NOT NULL,locked_until INTEGER NOT NULL DEFAULT 0)");
+ $cCols=$pdo->query('PRAGMA table_info(consultations)')->fetchAll(PDO::FETCH_COLUMN,1); if(!in_array('staff_note',$cCols,true)) $pdo->exec("ALTER TABLE consultations ADD COLUMN staff_note TEXT NOT NULL DEFAULT ''");
  $pdo->exec("CREATE TABLE IF NOT EXISTS audit_logs(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_type TEXT NOT NULL,actor_id TEXT NOT NULL,action TEXT NOT NULL,target_type TEXT NOT NULL,target_id TEXT NOT NULL,details TEXT NOT NULL DEFAULT '',ip_hash TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL)");
  $pdo->exec("CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at)");
  $pdo->exec("CREATE INDEX IF NOT EXISTS idx_audit_target ON audit_logs(target_type,target_id)");
@@ -33,6 +36,8 @@ function csrf_token(): string { if(empty($_SESSION['csrf'])) $_SESSION['csrf']=b
 function csrf_field(): void { echo '<input type="hidden" name="csrf" value="'.h(csrf_token()).'">'; }
 function verify_csrf(): void { $s=(string)($_POST['csrf']??''); if($s===''||!hash_equals((string)($_SESSION['csrf']??''),$s)){http_response_code(400);exit('不正なリクエストです。再読み込みしてください。');} }
 function require_admin(): void { if(empty($_SESSION['admin_id'])){header('Location: login.php');exit;} }
+function require_staff(): void { if(empty($_SESSION['staff_account_id']) || empty($_SESSION['staff_member_id'])){header('Location: staff_login.php');exit;} if(!empty($_SESSION['staff_must_change'])){header('Location: staff_change_password.php');exit;} }
+function current_actor_type(): string { return !empty($_SESSION['admin_id'])?'admin':(!empty($_SESSION['staff_account_id'])?'staff':(!empty($_SESSION['customer_id'])?'customer':'system')); }
 function flash(string $m): void { $_SESSION['flash']=$m; }
 function take_flash(): string { $m=(string)($_SESSION['flash']??'');unset($_SESSION['flash']);return $m; }
 
@@ -41,8 +46,8 @@ function require_admin_or_redirect(): void { if(empty($_SESSION['admin_id'])) { 
 
 function audit_log(string $action,string $targetType,string $targetId,string $details=''): void {
  try {
-  $actorType=!empty($_SESSION['admin_id'])?'admin':(!empty($_SESSION['customer_id'])?'customer':'system');
-  $actorId=(string)($_SESSION['admin_id']??$_SESSION['customer_id']??'system');
+  $actorType=current_actor_type();
+  $actorId=(string)($_SESSION['admin_id']??$_SESSION['staff_account_id']??$_SESSION['customer_id']??'system');
   $ip=(string)($_SERVER['REMOTE_ADDR']??'');
   $ipHash=$ip!==''?hash('sha256',$ip.'|'.(string)($_SERVER['HTTP_USER_AGENT']??'')):'';
   $q=db()->prepare('INSERT INTO audit_logs(actor_type,actor_id,action,target_type,target_id,details,ip_hash,created_at) VALUES(?,?,?,?,?,?,?,?)');
